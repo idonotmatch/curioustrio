@@ -7,6 +7,7 @@ import { api } from '../services/api';
 import { invalidateExpenseMutationCaches } from '../services/expenseMutationEffects';
 import { useAdaptiveLayout } from '../contexts/AdaptiveLayoutContext';
 import { colors, radius } from '../theme/tokens';
+const { buildDuplicateComparison, humanizeMatchReason } = require('../services/duplicateComparison');
 
 function firstParam(value) {
   return Array.isArray(value) ? value[0] : value;
@@ -57,6 +58,58 @@ function ExpenseComparison({ label, expense, accent = false }) {
         <Text style={styles.amount}>${Math.abs(Number(expense.amount || 0)).toFixed(2)}</Text>
       </View>
       {details.length ? <Text style={styles.details}>{details.join(' · ')}</Text> : null}
+    </View>
+  );
+}
+
+function ComparisonDetails({ comparison, incomingLabel }) {
+  return (
+    <View style={styles.detailSection}>
+      <View style={styles.detailSectionHeader}>
+        <View>
+          <Text style={styles.detailTitle}>Compare details</Text>
+          <Text style={styles.detailSummary}>
+            {comparison.match_count} match{comparison.match_count === 1 ? '' : 'es'} · {comparison.difference_count} difference{comparison.difference_count === 1 ? '' : 's'}
+          </Text>
+        </View>
+        <Ionicons name="options-outline" size={19} color={colors.textMuted} />
+      </View>
+      <View style={styles.compareColumnLabels}>
+        <Text style={[styles.compareColumnLabel, styles.compareFieldSpacer]}>Field</Text>
+        <Text style={styles.compareColumnLabel}>{incomingLabel}</Text>
+        <Text style={styles.compareColumnLabel}>Existing</Text>
+      </View>
+      {comparison.rows.map((row) => (
+        <View key={row.label} style={styles.compareRow}>
+          <View style={styles.compareField}>
+            <Ionicons
+              name={row.matches ? 'checkmark-circle-outline' : 'alert-circle-outline'}
+              size={15}
+              color={row.matches ? colors.success : colors.warning}
+            />
+            <Text style={styles.compareFieldLabel}>{row.label}</Text>
+          </View>
+          <Text style={[styles.compareValue, !row.matches && styles.compareValueDifferent]} numberOfLines={3}>{row.incoming}</Text>
+          <Text style={[styles.compareValue, !row.matches && styles.compareValueDifferent]} numberOfLines={3}>{row.existing}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function ItemEvidence({ label, expense }) {
+  const items = Array.isArray(expense?.items) ? expense.items.filter((item) => item?.description).slice(0, 8) : [];
+  return (
+    <View style={styles.itemEvidenceColumn}>
+      <Text style={styles.itemEvidenceLabel}>{label}</Text>
+      {items.length ? items.map((item, index) => (
+        <View key={item.id || `${item.description}-${index}`} style={styles.itemEvidenceRow}>
+          <Text style={styles.itemEvidenceName} numberOfLines={2}>{item.description}</Text>
+          {Number.isFinite(Number(item.amount)) ? (
+            <Text style={styles.itemEvidenceAmount}>${Math.abs(Number(item.amount)).toFixed(2)}</Text>
+          ) : null}
+        </View>
+      )) : <Text style={styles.itemEvidenceEmpty}>No item details available</Text>}
     </View>
   );
 }
@@ -117,6 +170,10 @@ export default function DuplicateReviewScreen() {
   }, [expense, flagId]);
   const counterpart = flag?.duplicate_expense || null;
   const reasons = Array.isArray(flag?.match_reasons) ? flag.match_reasons : [];
+  const comparison = useMemo(
+    () => buildDuplicateComparison(expense || {}, counterpart || {}),
+    [expense, counterpart]
+  );
   const detailSources = ['email', 'camera', 'share', 'forwarded_email'];
   const settlementSources = ['refund', 'financekit', 'bank'];
   const canMergeIntoExisting = flag?.can_replace_duplicate === true && (
@@ -224,6 +281,18 @@ export default function DuplicateReviewScreen() {
           <ExpenseComparison label="Existing expense" expense={counterpart} />
         </View>
 
+        <ComparisonDetails comparison={comparison} incomingLabel={newLabel} />
+
+        {(Array.isArray(expense.items) && expense.items.length > 0) || (Array.isArray(counterpart.items) && counterpart.items.length > 0) ? (
+          <View style={styles.itemsEvidence}>
+            <Text style={styles.detailTitle}>Item evidence</Text>
+            <View style={[styles.itemsEvidenceColumns, !layout.isTwoPane && styles.itemsEvidenceColumnsCompact]}>
+              <ItemEvidence label={newLabel} expense={expense} />
+              <ItemEvidence label="Existing expense" expense={counterpart} />
+            </View>
+          </View>
+        ) : null}
+
         {canMergeIntoExisting ? (
           <View style={styles.mergePreview}>
             <View style={styles.mergePreviewHeader}>
@@ -258,7 +327,7 @@ export default function DuplicateReviewScreen() {
             {(reasons.length ? reasons : [`${flag.confidence || 'Possible'} match`]).map((reason) => (
               <View key={reason} style={styles.reasonChip}>
                 <Ionicons name="checkmark" size={13} color={colors.warning} />
-                <Text style={styles.reasonText}>{reason}</Text>
+                <Text style={styles.reasonText}>{humanizeMatchReason(reason)}</Text>
               </View>
             ))}
           </View>
@@ -340,6 +409,27 @@ const styles = StyleSheet.create({
   connectorIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, backgroundColor: colors.warningMuted, borderWidth: 1, borderColor: colors.warningBorder },
   connectorIconCompact: { marginHorizontal: 10 },
   connectorIconWide: { marginVertical: 10 },
+  detailSection: { marginHorizontal: 20, paddingVertical: 20, borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
+  detailSectionHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
+  detailTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  detailSummary: { color: colors.textSubtle, fontSize: 12, marginTop: 4 },
+  compareColumnLabels: { flexDirection: 'row', alignItems: 'center', paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.borderStrong },
+  compareColumnLabel: { flex: 1, minWidth: 0, color: colors.textSubtle, fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
+  compareFieldSpacer: { flex: 0.72 },
+  compareRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.borderSubtle, gap: 10 },
+  compareField: { flex: 0.72, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  compareFieldLabel: { flex: 1, color: colors.textMuted, fontSize: 12, lineHeight: 17, fontWeight: '600' },
+  compareValue: { flex: 1, minWidth: 0, color: colors.text, fontSize: 12, lineHeight: 17 },
+  compareValueDifferent: { color: colors.warning },
+  itemsEvidence: { marginHorizontal: 20, paddingVertical: 20, borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
+  itemsEvidenceColumns: { flexDirection: 'row', gap: 18, marginTop: 13 },
+  itemsEvidenceColumnsCompact: { flexDirection: 'column' },
+  itemEvidenceColumn: { flex: 1, minWidth: 0 },
+  itemEvidenceLabel: { color: colors.textSubtle, fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
+  itemEvidenceRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.borderSubtle },
+  itemEvidenceName: { flex: 1, color: colors.textMuted, fontSize: 12, lineHeight: 17 },
+  itemEvidenceAmount: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  itemEvidenceEmpty: { color: colors.textDisabled, fontSize: 12, lineHeight: 17, paddingVertical: 8 },
   evidence: { paddingHorizontal: 20, paddingVertical: 22 },
   evidenceTitle: { color: colors.text, fontSize: 14, fontWeight: '600', marginBottom: 11 },
   reasonWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

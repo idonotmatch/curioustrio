@@ -95,6 +95,7 @@ const filesToCheck = [
   'services/gmailAuthFlow.js',
   'services/importRecoveryPresentation.js',
   'services/reviewQueuePresentation.js',
+  'services/duplicateComparison.js',
   'services/itemEditing.js',
   'services/internalTools.js',
   'services/internalToolsConfig.js',

@@ -191,6 +191,27 @@ export function ReviewQueueItem({
   const guidance = reviewQueueGuidance(item);
   const reasonSummary = reviewReasonSummary(item);
   const ctaLabel = reviewQueueCta(item);
+  const reviewFlag = hasDuplicateFlags
+    ? {
+      chipLabel: 'Compare duplicate',
+      icon: 'git-compare-outline',
+      color: colors.warning,
+      accent: styles.modeChipItems,
+      accentText: styles.modeChipTextItems,
+    }
+    : {
+      ...mode,
+      icon: item?.gmail_review_hint?.review_mode === 'items_first'
+        ? 'list-outline'
+        : item?.gmail_review_hint?.review_mode === 'quick_check'
+          ? 'checkmark-circle-outline'
+          : 'create-outline',
+      color: item?.gmail_review_hint?.review_mode === 'items_first'
+        ? colors.warning
+        : item?.gmail_review_hint?.review_mode === 'quick_check'
+          ? colors.success
+          : colors.info,
+    };
   const metadataParts = [
     source.label,
     itemCount > 0 ? `${itemCount} item${itemCount === 1 ? '' : 's'}` : null,
@@ -283,6 +304,10 @@ export function ReviewQueueItem({
                 {presentation.context ? (
                   <Text style={styles.emailSubject} numberOfLines={2}>{presentation.context}</Text>
                 ) : null}
+                <View style={[styles.modeChip, reviewFlag.accent]}>
+                  <Ionicons name={reviewFlag.icon} size={13} color={reviewFlag.color} />
+                  <Text style={[styles.modeChipText, reviewFlag.accentText]}>{reviewFlag.chipLabel}</Text>
+                </View>
                 <Text style={styles.reviewReason} numberOfLines={2}>{guidance || reasonSummary}</Text>
                 <Text style={styles.emailContext} numberOfLines={1}>
                   {metadataParts.join('  ·  ')}
@@ -356,7 +381,7 @@ const styles = StyleSheet.create({
   sourceChipTextEmail: { color: colors.info },
   hintWrap: { marginTop: 5, gap: 2 },
   hintChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
-  modeChip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3, borderWidth: 1 },
+  modeChip: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, borderWidth: 1, marginTop: 7 },
   modeChipText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.2 },
   modeChipQuick: { backgroundColor: colors.successMuted, borderColor: colors.successBorder },
   modeChipTextQuick: { color: colors.success },

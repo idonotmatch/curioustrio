@@ -26,6 +26,12 @@ function mapDuplicateFlag(row) {
     duplicate_place_name,
     duplicate_address,
     duplicate_item_count,
+    duplicate_items,
+    duplicate_notes,
+    duplicate_is_private,
+    duplicate_exclude_from_budget,
+    duplicate_budget_exclusion_reason,
+    duplicate_created_at,
     duplicate_owned_by_viewer,
     ...flag
   } = row;
@@ -48,6 +54,12 @@ function mapDuplicateFlag(row) {
       place_name: duplicate_place_name,
       address: duplicate_address,
       item_count: duplicate_item_count,
+      items: Array.isArray(duplicate_items) ? duplicate_items : [],
+      notes: duplicate_notes,
+      is_private: duplicate_is_private,
+      exclude_from_budget: duplicate_exclude_from_budget,
+      budget_exclusion_reason: duplicate_budget_exclusion_reason,
+      created_at: duplicate_created_at,
     },
   };
 }
@@ -89,7 +101,29 @@ async function findByExpenseId(expenseId, { userId = null, pendingOnly = true } 
               other.card_label AS duplicate_card_label,
               other.place_name AS duplicate_place_name,
               other.address AS duplicate_address,
+              other.notes AS duplicate_notes,
+              other.is_private AS duplicate_is_private,
+              other.exclude_from_budget AS duplicate_exclude_from_budget,
+              other.budget_exclusion_reason AS duplicate_budget_exclusion_reason,
+              other.created_at AS duplicate_created_at,
               (SELECT COUNT(*) FROM expense_items WHERE expense_id = other.id)::int AS duplicate_item_count,
+              COALESCE((
+                SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+                  'id', item.id,
+                  'description', item.description,
+                  'amount', item.amount,
+                  'quantity', item.quantity,
+                  'unit_price', item.unit_price,
+                  'item_type', item.item_type
+                ) ORDER BY item.sort_order)
+                FROM (
+                  SELECT id, description, amount, quantity, unit_price, item_type, sort_order
+                  FROM expense_items
+                  WHERE expense_id = other.id
+                  ORDER BY sort_order
+                  LIMIT 8
+                ) item
+              ), '[]'::jsonb) AS duplicate_items,
               (other.user_id = $2) AS duplicate_owned_by_viewer
        FROM duplicate_flags df
        JOIN expenses other
@@ -129,7 +163,29 @@ async function findByExpenseIds(expenseIds = [], { userId = null, pendingOnly = 
               other.card_label AS duplicate_card_label,
               other.place_name AS duplicate_place_name,
               other.address AS duplicate_address,
+              other.notes AS duplicate_notes,
+              other.is_private AS duplicate_is_private,
+              other.exclude_from_budget AS duplicate_exclude_from_budget,
+              other.budget_exclusion_reason AS duplicate_budget_exclusion_reason,
+              other.created_at AS duplicate_created_at,
               (SELECT COUNT(*) FROM expense_items WHERE expense_id = other.id)::int AS duplicate_item_count,
+              COALESCE((
+                SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+                  'id', item.id,
+                  'description', item.description,
+                  'amount', item.amount,
+                  'quantity', item.quantity,
+                  'unit_price', item.unit_price,
+                  'item_type', item.item_type
+                ) ORDER BY item.sort_order)
+                FROM (
+                  SELECT id, description, amount, quantity, unit_price, item_type, sort_order
+                  FROM expense_items
+                  WHERE expense_id = other.id
+                  ORDER BY sort_order
+                  LIMIT 8
+                ) item
+              ), '[]'::jsonb) AS duplicate_items,
               (other.user_id = $2) AS duplicate_owned_by_viewer
        FROM unnest($1::uuid[]) AS targets(expense_id)
        JOIN duplicate_flags df

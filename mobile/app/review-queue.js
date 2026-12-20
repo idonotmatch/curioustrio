@@ -18,30 +18,11 @@ import { useAdaptiveLayout } from '../contexts/AdaptiveLayoutContext';
 import { AdaptiveProtectedRegion, AdaptiveSafeArea } from '../components/layout/AdaptiveLayout';
 const { pendingActionCount } = require('../services/reviewQueuePresentation');
 
-function summarizeReviewModes(expenses = []) {
-  const counts = { quickCheck: 0, itemsFirst: 0, review: 0 };
-  for (const expense of expenses) {
-    const mode = expense?.gmail_review_hint?.review_mode;
-    if (mode === 'quick_check') counts.quickCheck += 1;
-    else if (mode === 'items_first') counts.itemsFirst += 1;
-    else counts.review += 1;
-  }
-  return counts;
-}
-
 function buildQueueRows(expenses = []) {
-  const groups = new Map();
-  for (const expense of expenses) {
-    const group = reviewQueueGroup(expense);
-    if (!groups.has(group.key)) groups.set(group.key, { ...group, rows: [] });
-    groups.get(group.key).rows.push(expense);
-  }
-  return [...groups.values()]
-    .sort((a, b) => a.priority - b.priority)
-    .flatMap((group) => [
-      { type: 'group', key: `group:${group.key}`, title: group.title, count: group.rows.length },
-      ...group.rows.map((expense) => ({ type: 'expense', key: expense.id, expense })),
-    ]);
+  return expenses
+    .map((expense, index) => ({ expense, index, priority: reviewQueueGroup(expense).priority }))
+    .sort((left, right) => left.priority - right.priority || left.index - right.index)
+    .map(({ expense }) => expense);
 }
 
 function LoadingRows() {
@@ -75,7 +56,6 @@ export default function ReviewQueueScreen() {
   const [activeReviewId, setActiveReviewId] = useState(null);
   const actioningIdsRef = useRef(new Set());
   const serverPendingCountRef = useRef(serverPendingCount);
-  const reviewModeCounts = useMemo(() => summarizeReviewModes(displayExpenses), [displayExpenses]);
   const queueRows = useMemo(() => buildQueueRows(displayExpenses), [displayExpenses]);
   const totalActions = isUsingMockData
     ? displayExpenses.length
@@ -84,7 +64,6 @@ export default function ReviewQueueScreen() {
       serverCount: serverPendingCount,
       optimisticDelta: pendingCountDelta,
     });
-  const hasSecondarySummary = reviewModeCounts.quickCheck > 0 || reviewModeCounts.itemsFirst > 0;
   const selectedExpenses = useMemo(
     () => displayExpenses.filter((expense) => selectedIds.has(expense.id)),
     [displayExpenses, selectedIds]
@@ -321,26 +300,19 @@ export default function ReviewQueueScreen() {
         <FlatList
           style={styles.queuePane}
           data={queueRows}
-          keyExtractor={(item) => item.key}
+          keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
-            item.type === 'group' ? (
-              <View style={styles.groupHeader}>
-                <Text style={styles.groupTitle}>{item.title}</Text>
-                <Text style={styles.groupCount}>{item.count}</Text>
-              </View>
-            ) : (
               <ReviewQueueItem
-                item={item.expense}
-                disabled={actioningIds.has(item.expense.id)}
+                item={item}
+                disabled={actioningIds.has(item.id)}
                 onOpen={openReviewEntry}
                 onApprove={approve}
                 onDismiss={requestDismiss}
                 selectionMode={selectionMode}
-                selected={selectedIds.has(item.expense.id)}
-                active={layout.isTwoPane && activeReviewId === item.expense.id}
+                selected={selectedIds.has(item.id)}
+                active={layout.isTwoPane && activeReviewId === item.id}
                 onToggleSelection={toggleSelection}
               />
-            )
           )}
           refreshControl={<RefreshControl
             refreshing={loading && displayExpenses.length > 0}
@@ -378,23 +350,6 @@ export default function ReviewQueueScreen() {
                   ])}
                   style={styles.staleError}
                 />
-              ) : null}
-
-              {totalActions > 0 && hasSecondarySummary ? (
-                <View style={styles.summaryRow}>
-                  {reviewModeCounts.quickCheck > 0 ? (
-                    <View style={styles.summaryPill}>
-                      <Text style={styles.summaryPillValue}>{reviewModeCounts.quickCheck}</Text>
-                      <Text style={styles.summaryPillLabel}>quick checks</Text>
-                    </View>
-                  ) : null}
-                  {reviewModeCounts.itemsFirst > 0 ? (
-                    <View style={styles.summaryPill}>
-                      <Text style={styles.summaryPillValue}>{reviewModeCounts.itemsFirst}</Text>
-                      <Text style={styles.summaryPillLabel}>item reviews</Text>
-                    </View>
-                  ) : null}
-                </View>
               ) : null}
 
               <View style={styles.sectionHeader}>
@@ -507,19 +462,6 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontSize: 28, fontWeight: '700', marginBottom: 8 },
   subtitle: { fontSize: 14, color: colors.textSubtle, lineHeight: 20, marginBottom: 14 },
-  summaryRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
-  summaryPill: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
-  summaryPillValue: { color: colors.text, fontSize: 18, fontWeight: '700', marginBottom: 2 },
-  summaryPillLabel: { color: colors.textSubtle, fontSize: 12 },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -530,15 +472,6 @@ const styles = StyleSheet.create({
   hint: { fontSize: 12, color: colors.textDisabled, letterSpacing: 0.2 },
   selectButton: { minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 5 },
   selectButtonText: { fontSize: 13, color: colors.textMuted, fontWeight: '600' },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 14,
-    paddingBottom: 4,
-  },
-  groupTitle: { color: colors.textSubtle, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase' },
-  groupCount: { color: colors.textDisabled, fontSize: 12, fontWeight: '700' },
   loadingRows: { paddingTop: 10 },
   loadingRow: {
     paddingVertical: 16,

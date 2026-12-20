@@ -1,5 +1,6 @@
 const db = require('../../src/db');
 const Expense = require('../../src/models/expense');
+const ExpenseItem = require('../../src/models/expenseItem');
 const DuplicateFlag = require('../../src/models/duplicateFlag');
 const ExpenseReceiptDetail = require('../../src/models/expenseReceiptDetail');
 const ExpenseSourceObservation = require('../../src/models/expenseSourceObservation');
@@ -257,7 +258,16 @@ describe('detectDuplicates', () => {
       date: '2026-03-10',
       source: 'email',
       status: 'confirmed',
+      notes: 'Online order confirmation',
+      paymentMethod: 'credit_card',
+      cardLast4: '4421',
+      placeName: 'Best Buy Downtown',
+      address: '100 Market Street',
     });
+    await ExpenseItem.createBulk(existing.id, [
+      { description: 'Wireless keyboard', amount: 129.99, quantity: 1 },
+      { description: 'USB-C cable', amount: 70.01, quantity: 1 },
+    ]);
 
     const newExpense = await Expense.create({
       userId,
@@ -277,7 +287,7 @@ describe('detectDuplicates', () => {
       mapkit_stable_id: null,
     });
 
-    const flagsFromDB = await DuplicateFlag.findByExpenseId(newExpense.id);
+    const flagsFromDB = await DuplicateFlag.findByExpenseId(newExpense.id, { userId });
 
     expect(flagsFromDB.length).toBeGreaterThanOrEqual(1);
     const flag = flagsFromDB.find(f =>
@@ -287,6 +297,20 @@ describe('detectDuplicates', () => {
     expect(flag).toBeDefined();
     expect(flag.status).toBe('pending');
     expect(flag.confidence).toBe('exact');
+    expect(flag.can_replace_duplicate).toBe(true);
+    expect(flag.duplicate_expense).toMatchObject({
+      id: existing.id,
+      notes: 'Online order confirmation',
+      payment_method: 'credit_card',
+      card_last4: '4421',
+      place_name: 'Best Buy Downtown',
+      address: '100 Market Street',
+      item_count: 2,
+    });
+    expect(flag.duplicate_expense.items).toEqual([
+      expect.objectContaining({ description: 'Wireless keyboard', amount: 129.99 }),
+      expect.objectContaining({ description: 'USB-C cable', amount: 70.01 }),
+    ]);
   });
 
   it('loads a persisted receipt transaction ID without requiring the caller to pass it', async () => {
