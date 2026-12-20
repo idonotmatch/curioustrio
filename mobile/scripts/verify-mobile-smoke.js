@@ -78,6 +78,7 @@ const filesToCheck = [
   'services/locationIntent.js',
   'services/locationService.js',
   'services/navigationPayloadStore.js',
+  'services/notificationNavigation.js',
   'services/confirmClientWork.js',
   'services/confirmNavigation.js',
   'services/apiConfig.js',

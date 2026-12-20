@@ -1,6 +1,6 @@
 import { View, Text, FlatList, StyleSheet, RefreshControl, Pressable, ActivityIndicator } from 'react-native';
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ActionNotice } from '../components/ActionNotice';
 import { DismissReasonSheet } from '../components/DismissReasonSheet';
@@ -17,6 +17,7 @@ import { EmptyState, InlineError } from '../components/ui/States';
 import { useAdaptiveLayout } from '../contexts/AdaptiveLayoutContext';
 import { AdaptiveProtectedRegion, AdaptiveSafeArea } from '../components/layout/AdaptiveLayout';
 const { pendingActionCount } = require('../services/reviewQueuePresentation');
+const { latestImportedReview } = require('../services/notificationNavigation');
 
 function buildQueueRows(expenses = []) {
   return expenses
@@ -41,6 +42,7 @@ function LoadingRows() {
 
 export default function ReviewQueueScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams();
   const layout = useAdaptiveLayout();
   const { expenses, loading, loadingMore, hasMore, error, refresh, loadMore, isUsingMockData, resolveMockExpense } = usePendingExpenses();
   const { count: serverPendingCount, refresh: refreshPendingCount } = usePendingExpenseCount();
@@ -56,6 +58,7 @@ export default function ReviewQueueScreen() {
   const [activeReviewId, setActiveReviewId] = useState(null);
   const actioningIdsRef = useRef(new Set());
   const serverPendingCountRef = useRef(serverPendingCount);
+  const handledNotificationRef = useRef(null);
   const queueRows = useMemo(() => buildQueueRows(displayExpenses), [displayExpenses]);
   const totalActions = isUsingMockData
     ? displayExpenses.length
@@ -98,6 +101,28 @@ export default function ReviewQueueScreen() {
     }
     openFullReviewEntry(entry);
   }
+
+  useEffect(() => {
+    const fromPush = Array.isArray(params.from_push) ? params.from_push[0] : params.from_push;
+    const open = Array.isArray(params.open) ? params.open[0] : params.open;
+    const notificationId = Array.isArray(params.notification_id) ? params.notification_id[0] : params.notification_id;
+    const notificationKey = notificationId || `${fromPush || ''}:${open || ''}`;
+    if (fromPush !== '1' || open !== 'latest' || loading) return;
+    if (handledNotificationRef.current === notificationKey) return;
+
+    const target = latestImportedReview(displayExpenses);
+    if (!target) {
+      if (!error) handledNotificationRef.current = notificationKey;
+      return;
+    }
+
+    handledNotificationRef.current = notificationKey;
+    if (layout.isTwoPane) {
+      setActiveReviewId(target.id);
+      return;
+    }
+    openFullReviewEntry(target);
+  }, [displayExpenses, error, layout.isTwoPane, loading, params.from_push, params.notification_id, params.open]);
 
   useEffect(() => { setDisplayExpenses(expenses); }, [expenses]);
   useEffect(() => {

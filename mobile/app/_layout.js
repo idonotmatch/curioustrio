@@ -48,6 +48,11 @@ const {
   QUICK_ADD_ROUTE,
   isWidgetQuickAddUrl,
 } = require('../services/widgetQuickAdd');
+const {
+  notificationData,
+  notificationIdentifier,
+  notificationRouteIntent,
+} = require('../services/notificationNavigation');
 
 initObservability();
 
@@ -62,11 +67,6 @@ Notifications.setNotificationHandler({
 function firstValue(value, fallback = null) {
   if (Array.isArray(value)) return value[0] ?? fallback;
   return value ?? fallback;
-}
-
-function normalizeNotificationData(data = {}) {
-  if (!data || typeof data !== 'object') return {};
-  return data;
 }
 
 function parseNotificationMetadata(value) {
@@ -118,6 +118,7 @@ function AppNavigator() {
   const [bootstrapped, setBootstrapped] = useState(false);
   const [authLinkReady, setAuthLinkReady] = useState(false);
   const [showBootStatus, setShowBootStatus] = useState(false);
+  const bootstrappedRef = useRef(false);
   const pathnameRef = useRef(pathname);
   const initialSessionPromiseRef = useRef(null);
   const initialUserCachePromiseRef = useRef(null);
@@ -134,6 +135,9 @@ function AppNavigator() {
   useEffect(() => {
     pathnameRef.current = pathname;
   }, [pathname]);
+  useEffect(() => {
+    bootstrappedRef.current = bootstrapped;
+  }, [bootstrapped]);
   useEffect(() => {
     if (bootstrapped) {
       setShowBootStatus(false);
@@ -174,14 +178,18 @@ function AppNavigator() {
   }
 
   async function navigateFromNotificationResponse(response) {
-    const identifier = response?.notification?.request?.identifier;
+    const identifier = notificationIdentifier(response);
     if (identifier && lastHandledNotificationRef.current === identifier) return;
     if (identifier) lastHandledNotificationRef.current = identifier;
 
     const content = response?.notification?.request?.content || {};
-    const data = normalizeNotificationData(content.data);
-    const route = firstValue(data.route);
+    const data = notificationData(response);
     const type = firstValue(data.type, '');
+    const clearConsumedResponse = () => {
+      Notifications.clearLastNotificationResponseAsync?.().catch(() => {
+        // Non-fatal. The identifier guard still prevents duplicate navigation this session.
+      });
+    };
 
     if (type === 'insight') {
       const metadata = parseNotificationMetadata(firstValue(data.metadata));
@@ -223,6 +231,7 @@ function AppNavigator() {
             payload_key: payloadKey,
           },
         });
+        clearConsumedResponse();
         return;
       }
 
@@ -250,22 +259,28 @@ function AppNavigator() {
           payload_key: payloadKey,
         },
       });
+      clearConsumedResponse();
       return;
     }
 
-    if (route) {
-      router.push(route);
+    const routeIntent = notificationRouteIntent(response);
+    if (routeIntent) {
+      router.push(routeIntent.route);
+      clearConsumedResponse();
       return;
     }
+    clearConsumedResponse();
+  }
 
-    if (type === 'recurring') {
-      router.push('/watching-plans');
-      return;
-    }
-
-    if (type === 'review_queue' || type === 'gmail_import') {
-      router.push('/review-queue');
-    }
+  function drainPendingNotificationResponse() {
+    if (!bootstrappedRef.current || !hasAuthenticatedSessionRef.current) return false;
+    const response = pendingNotificationResponseRef.current;
+    if (!response) return false;
+    pendingNotificationResponseRef.current = null;
+    navigateFromNotificationResponse(response).catch((error) => {
+      captureException(error, { area: 'notification_navigation' });
+    });
+    return true;
   }
 
   async function maybeAutoSyncGmail(token) {
@@ -373,6 +388,7 @@ function AppNavigator() {
           pendingQuickAddRef.current = false;
           router.replace(QUICK_ADD_ROUTE);
         }
+        drainPendingNotificationResponse();
         scheduleGmailAutoSync(session.access_token);
         return;
       }
@@ -417,7 +433,9 @@ function AppNavigator() {
         if (shouldOpenQuickAdd) pendingQuickAddRef.current = false;
         router.replace(shouldOpenQuickAdd ? QUICK_ADD_ROUTE : defaultRoute);
         routedSessionIdRef.current = routeKey;
+        bootstrappedRef.current = true;
         setBootstrapped(true);
+        setTimeout(drainPendingNotificationResponse, 0);
         if (safeCachedUser) {
           syncSessionInBackground(session);
         }
@@ -541,7 +559,7 @@ function AppNavigator() {
     if (!authLinkReady) return undefined;
 
     async function handleNotificationResponse(response) {
-      if (!bootstrapped) {
+      if (!bootstrappedRef.current || !hasAuthenticatedSessionRef.current) {
         pendingNotificationResponseRef.current = response;
         return;
       }
@@ -561,13 +579,11 @@ function AppNavigator() {
       });
 
     return () => subscription.remove();
-  }, [authLinkReady, bootstrapped, router]);
+  }, [authLinkReady, router]);
 
   useEffect(() => {
-    if (!bootstrapped || !pendingNotificationResponseRef.current) return;
-    const response = pendingNotificationResponseRef.current;
-    pendingNotificationResponseRef.current = null;
-    navigateFromNotificationResponse(response);
+    if (!bootstrapped) return;
+    drainPendingNotificationResponse();
   }, [bootstrapped, router]);
 
   useEffect(() => {
