@@ -147,19 +147,6 @@ export function reviewQueueLabel(item = {}) {
   return 'Pending review';
 }
 
-export function reviewQueueGroup(item = {}) {
-  if (Array.isArray(item?.duplicate_flags) && item.duplicate_flags.length > 0) {
-    return { key: 'duplicates', title: 'Possible duplicates', priority: 0 };
-  }
-  if (item?.gmail_review_hint?.review_mode === 'items_first') {
-    return { key: 'items', title: 'Check items', priority: 1 };
-  }
-  if (isQuickCheckPending(item)) {
-    return { key: 'quick', title: 'Quick confirms', priority: 2 };
-  }
-  return { key: 'review', title: 'Needs review', priority: 3 };
-}
-
 function reviewQueueCta(item = {}) {
   if (Array.isArray(item?.duplicate_flags) && item.duplicate_flags.length > 0) return 'Compare';
   if (item?.gmail_review_hint?.review_mode === 'items_first') return 'Check items';

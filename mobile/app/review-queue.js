@@ -7,7 +7,7 @@ import { DismissReasonSheet } from '../components/DismissReasonSheet';
 import { SkippedImportsList } from '../components/SkippedImportsList';
 import { usePendingExpenses, removePendingExpense, restorePendingExpense } from '../hooks/usePendingExpenses';
 import { usePendingExpenseCount } from '../hooks/usePendingExpenseCount';
-import { ReviewQueueItem, reviewQueueGroup } from '../components/ReviewQueueItem';
+import { ReviewQueueItem } from '../components/ReviewQueueItem';
 import { ReviewQueuePreviewPane } from '../components/ReviewQueuePreviewPane';
 import { api } from '../services/api';
 import { patchExpenseInCachedLists, removeExpenseFromCachedLists, removeExpenseSnapshot, saveExpenseSnapshot } from '../services/expenseLocalStore';
@@ -20,10 +20,7 @@ const { pendingActionCount } = require('../services/reviewQueuePresentation');
 const { latestImportedReview } = require('../services/notificationNavigation');
 
 function buildQueueRows(expenses = []) {
-  return expenses
-    .map((expense, index) => ({ expense, index, priority: reviewQueueGroup(expense).priority }))
-    .sort((left, right) => left.priority - right.priority || left.index - right.index)
-    .map(({ expense }) => expense);
+  return expenses;
 }
 
 function LoadingRows() {
@@ -362,7 +359,7 @@ export default function ReviewQueueScreen() {
                       ? `${totalActions} import${totalActions === 1 ? '' : 's'} need review`
                       : 'You are caught up'}
               </Text>
-              <Text style={styles.subtitle}>Start with duplicates and item checks. Quick confirms can be approved without opening the full expense.</Text>
+              <Text style={styles.subtitle}>Review imports in one list. Each entry shows what needs your attention.</Text>
 
               {error && totalActions > 0 ? (
                 <InlineError
